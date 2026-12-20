@@ -78,7 +78,17 @@ const { isUserOnline } = initChatSocket(io);
 app.set('io', io);
 app.set('isUserOnline', isUserOnline);
 
-// Health check
+// Public lightweight health check for Render self-ping and external monitors (e.g. UptimeRobot).
+// Performs no database queries or Google Drive API calls.
+app.get('/health', (req, res) => {
+  res.status(200).json({
+    status: 'ok',
+    uptime: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString()
+  });
+});
+
+// Existing API health check
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
@@ -114,6 +124,81 @@ app.get('*', (req, res) => {
 });
 
 const PORT = Number(process.env.PORT) || 3000;
+const SELF_PING_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
+const SELF_PING_TIMEOUT_MS = 10 * 1000; // 10 seconds
+
+let keepAliveTimer = null;
+let isPinging = false;
+
+async function pingHealthEndpoint(healthUrl) {
+  if (isPinging) return;
+  isPinging = true;
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), SELF_PING_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(healthUrl, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: { 'User-Agent': 'CampusBridge-SelfPing/1.0' }
+    });
+    if (!response.ok) {
+      console.warn(`Self-ping received non-OK status ${response.status} from ${healthUrl}`);
+    }
+  } catch (err) {
+    const reason = err && err.name === 'AbortError' ? 'request timed out' : err.message;
+    console.warn(`Self-ping failed (${healthUrl}): ${reason}`);
+  } finally {
+    clearTimeout(timeoutId);
+    isPinging = false;
+  }
+}
+
+function startSelfPing() {
+  if (process.env.NODE_ENV !== 'production') {
+    return null;
+  }
+  if (keepAliveTimer) {
+    return keepAliveTimer;
+  }
+
+  const baseUrl = (process.env.RENDER_EXTERNAL_URL || process.env.RENDER_URL || '').trim().replace(/\/+$/, '');
+  if (!baseUrl) {
+    console.warn('Self-ping skipped: neither RENDER_EXTERNAL_URL nor RENDER_URL is configured.');
+    return null;
+  }
+
+  let healthUrl;
+  try {
+    const parsed = new URL(baseUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error('Invalid protocol');
+    }
+    healthUrl = `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}/health`;
+  } catch {
+    console.warn('Self-ping skipped: invalid RENDER_EXTERNAL_URL / RENDER_URL value.');
+    return null;
+  }
+
+  keepAliveTimer = setInterval(() => {
+    pingHealthEndpoint(healthUrl);
+  }, SELF_PING_INTERVAL_MS);
+
+  if (typeof keepAliveTimer.unref === 'function') {
+    keepAliveTimer.unref();
+  }
+
+  console.log(`Self-ping enabled every 10 minutes -> ${healthUrl}`);
+  return keepAliveTimer;
+}
+
+function stopSelfPing() {
+  if (keepAliveTimer) {
+    clearInterval(keepAliveTimer);
+    keepAliveTimer = null;
+  }
+}
 
 async function startServer() {
   if (!process.env.JWT_SECRET) {
@@ -129,6 +214,7 @@ async function startServer() {
 
   server.listen(PORT, () => {
     console.log(`Peer Mentoring server running on http://localhost:${PORT}`);
+    startSelfPing();
   });
 }
 
@@ -139,4 +225,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, server, io };
+module.exports = { app, server, io, startSelfPing, stopSelfPing };

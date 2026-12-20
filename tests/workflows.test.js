@@ -124,6 +124,18 @@ test('Express server serves exact pages, protects all API routes, and has no adm
     const health = await fetch(`${base}/api/health`);
     assert.equal(health.status, 200);
 
+    // Public lightweight /health endpoint for Render self-ping & UptimeRobot
+    const rootHealth = await fetch(`${base}/health`);
+    assert.equal(rootHealth.status, 200);
+    const rootHealthJson = await rootHealth.json();
+    assert.equal(rootHealthJson.status, 'ok');
+    assert.equal(typeof rootHealthJson.uptime, 'number');
+    assert.equal(typeof rootHealthJson.timestamp, 'string');
+
+    // HEAD /health works for external monitors
+    const headHealth = await fetch(`${base}/health`, { method: 'HEAD' });
+    assert.equal(headHealth.status, 200);
+
     // All protected endpoints reject unauthenticated callers with 401
     for (const ep of [
       '/api/auth/me',
@@ -198,5 +210,40 @@ test('Express server serves exact pages, protects all API routes, and has no adm
     assert.equal((await fetch(`${base}/js/chatWidget.js`)).status, 200);
   } finally {
     await new Promise((resolve) => srv.close(resolve));
+  }
+});
+
+test('self-ping runs only in production and prevents duplicate timers', () => {
+  const { startSelfPing, stopSelfPing } = require('../server');
+  const prevEnv = process.env.NODE_ENV;
+  const prevExt = process.env.RENDER_EXTERNAL_URL;
+  const prevFallback = process.env.RENDER_URL;
+
+  try {
+    // Non-production must not start a timer
+    process.env.NODE_ENV = 'development';
+    process.env.RENDER_EXTERNAL_URL = 'https://example.onrender.com';
+    assert.equal(startSelfPing(), null);
+
+    // Production without URL must skip cleanly
+    process.env.NODE_ENV = 'production';
+    delete process.env.RENDER_EXTERNAL_URL;
+    delete process.env.RENDER_URL;
+    assert.equal(startSelfPing(), null);
+
+    // Production with fallback RENDER_URL starts one timer and prevents duplicates
+    process.env.RENDER_URL = 'https://example.onrender.com/';
+    const t1 = startSelfPing();
+    const t2 = startSelfPing();
+    assert.ok(t1, 'timer should start in production');
+    assert.equal(t1, t2, 'duplicate timer must not be created');
+  } finally {
+    stopSelfPing();
+    if (prevEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevEnv;
+    if (prevExt === undefined) delete process.env.RENDER_EXTERNAL_URL;
+    else process.env.RENDER_EXTERNAL_URL = prevExt;
+    if (prevFallback === undefined) delete process.env.RENDER_URL;
+    else process.env.RENDER_URL = prevFallback;
   }
 });
