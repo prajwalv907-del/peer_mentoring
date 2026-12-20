@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Student Dashboard — CampusBridge</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/dashboard.css" />
+  <link rel="stylesheet" href="css/chat.css" />
+</head>
+<body data-page="student-dashboard">
+  <div class="app-shell">
+    <aside class="sidebar" id="app-sidebar">
+      <div class="sidebar-header">
+        <span class="brand">
+          <img src="assets/logo.svg" alt="CampusBridge logo" />
+          <span>CampusBridge</span>
+        </span>
+        <button type="button" class="sidebar-close-btn" id="sidebar-close-btn" aria-label="Close navigation">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <!-- EXACTLY 5 navigation options for Student Dashboard -->
+      <nav class="sidebar-nav" aria-label="Student navigation">
+        <button type="button" class="sidebar-link active" data-section="home">
+          <i data-lucide="home"></i><span>Home</span>
+        </button>
+        <button type="button" class="sidebar-link" data-section="search">
+          <i data-lucide="search"></i><span>Search</span>
+        </button>
+        <button type="button" class="sidebar-link" data-section="messages">
+          <i data-lucide="message-square"></i><span>Messages</span>
+          <span class="nav-badge hidden" id="nav-unread-badge">0</span>
+        </button>
+        <button type="button" class="sidebar-link" data-section="lessons">
+          <i data-lucide="calendar-check"></i><span>My Lessons</span>
+        </button>
+        <button type="button" class="sidebar-link" data-section="history">
+          <i data-lucide="history"></i><span>History</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-user">
+          <span class="avatar" id="user-avatar">?</span>
+          <div class="sidebar-user-meta">
+            <div class="sidebar-user-name" id="user-name">Student</div>
+            <div class="sidebar-user-role" id="user-meta">Year 1</div>
+          </div>
+        </div>
+        <button type="button" class="sidebar-link" id="logout-btn">
+          <i data-lucide="log-out"></i><span>Logout</span>
+        </button>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+
+    <div class="app-main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="sidebar-toggle-btn" id="sidebar-toggle-btn" aria-label="Open navigation">
+            <i data-lucide="menu"></i>
+          </button>
+          <h1 class="page-title" id="topbar-title">Home</h1>
+        </div>
+        <div class="topbar-actions">
+          <span class="badge badge-primary" id="topbar-usn">—</span>
+        </div>
+      </header>
+
+      <main class="page-content" id="main-content">
+        <!-- 1. HOME: Academic Resources -->
+        <section id="section-home" class="dashboard-section active">
+          <div class="section-bar">
+            <h2 style="font-size:1.25rem;margin:0;">Academic Resources</h2>
+            <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">
+              <input type="search" id="res-search" class="form-control" placeholder="Search title or subject..." style="width:230px;" />
+              <select id="res-format" class="form-control" style="width:auto;" aria-label="Filter by format">
+                <option value="">All Formats</option>
+                <option value="pdf">PDF</option>
+                <option value="doc">DOC</option>
+                <option value="docx">DOCX</option>
+                <option value="video">Video</option>
+                <option value="link">External Link</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="category-pills" id="res-category-pills" role="tablist" aria-label="Resource categories">
+            <button type="button" class="category-pill active" data-category="">All Categories</button>
+            <button type="button" class="category-pill" data-category="pyq">Previous Year Question Papers (PYQs)</button>
+            <button type="button" class="category-pill" data-category="notes">Notes</button>
+            <button type="button" class="category-pill" data-category="lab-records">Lab Records</button>
+            <button type="button" class="category-pill" data-category="lab-observations">Lab Observations</button>
+            <button type="button" class="category-pill" data-category="programming-notes">Programming Notes</button>
+          </div>
+
+          <div id="resources-list"></div>
+        </section>
+
+        <!-- 2. SEARCH: Find a Mentor -->
+        <section id="section-search" class="dashboard-section">
+          <div class="section-bar">
+            <h2 style="font-size:1.25rem;margin:0;">Find a Mentor</h2>
+            <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">
+              <input type="search" id="mentor-search" class="form-control" placeholder="Search name, skill, expertise..." style="width:240px;" />
+              <select id="mentor-dept" class="form-control" style="width:auto;" aria-label="Filter by department">
+                <option value="">All Departments</option>
+              </select>
+              <select id="mentor-year" class="form-control" style="width:auto;" aria-label="Filter by year">
+                <option value="">All Years</option>
+                <option value="2">2nd Year</option>
+                <option value="3">3rd Year</option>
+                <option value="4">4th Year</option>
+              </select>
+            </div>
+          </div>
+          <div class="cards-grid" id="mentors-grid"></div>
+        </section>
+
+        <!-- 3. MESSAGES: Real-time chat with accepted mentors -->
+        <section id="section-messages" class="dashboard-section">
+          <div class="chat-container" id="chat-container" style="height:calc(100vh - var(--topbar-height) - 3.5rem);">
+            <div class="chat-sidebar">
+              <div class="chat-sidebar-header">
+                <h3>Accepted Mentors</h3>
+              </div>
+              <div class="conversation-list" id="conversation-list"></div>
+            </div>
+            <div class="chat-main">
+              <div class="chat-empty" id="chat-empty">
+                <div class="chat-empty-icon"><i data-lucide="message-square"></i></div>
+                <h3>Select a mentor conversation</h3>
+                <p class="text-secondary" style="font-size:0.9rem;max-width:340px;">You can message mentors once they accept your mentoring request.</p>
+              </div>
+              <div class="chat-thread hidden" id="chat-thread">
+                <div class="chat-thread-header">
+                  <button type="button" class="chat-back-btn" id="chat-back-btn" aria-label="Back"><i data-lucide="arrow-left"></i></button>
+                  <span class="avatar" id="chat-peer-avatar">?</span>
+                  <div class="chat-thread-meta">
+                    <h4 id="chat-peer-name">—</h4>
+                    <div class="chat-thread-status" id="chat-peer-status">—</div>
+                  </div>
+                </div>
+                <div class="chat-messages" id="chat-messages"></div>
+                <div class="typing-indicator" id="typing-indicator"></div>
+                <form class="chat-composer" id="chat-form">
+                  <textarea id="chat-input" class="chat-input" rows="1" maxlength="2000" placeholder="Type your message... (Enter to send)" required></textarea>
+                  <button type="submit" id="chat-send-btn" class="btn btn-primary"><i data-lucide="send"></i>Send</button>
+                </form>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. MY LESSONS -->
+        <section id="section-lessons" class="dashboard-section">
+          <div class="section-bar">
+            <h2 style="font-size:1.25rem;margin:0;">My Lessons</h2>
+          </div>
+          <div class="tabs" id="lessons-tabs">
+            <button type="button" class="tab-btn active" data-lesson-tab="upcoming">Upcoming</button>
+            <button type="button" class="tab-btn" data-lesson-tab="scheduled">All Scheduled</button>
+            <button type="button" class="tab-btn" data-lesson-tab="completed">Completed</button>
+          </div>
+          <div id="lessons-container"></div>
+        </section>
+
+        <!-- 5. HISTORY -->
+        <section id="section-history" class="dashboard-section">
+          <h2 style="font-size:1.25rem;margin:0 0 1rem;">Mentoring History</h2>
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div>
+                <div class="stat-label">Sessions Booked</div>
+                <div class="stat-value" id="hist-booked-count">0</div>
+              </div>
+              <div class="stat-icon"><i data-lucide="calendar"></i></div>
+            </div>
+            <div class="stat-card">
+              <div>
+                <div class="stat-label">Sessions Attended</div>
+                <div class="stat-value" id="hist-attended-count">0</div>
+              </div>
+              <div class="stat-icon success"><i data-lucide="check-circle-2"></i></div>
+            </div>
+            <div class="stat-card">
+              <div>
+                <div class="stat-label">Sessions Missed</div>
+                <div class="stat-value" id="hist-missed-count">0</div>
+              </div>
+              <div class="stat-icon warning"><i data-lucide="x-circle"></i></div>
+            </div>
+          </div>
+
+          <div class="tabs" id="history-tabs">
+            <button type="button" class="tab-btn active" data-hist-tab="booked">Sessions Booked</button>
+            <button type="button" class="tab-btn" data-hist-tab="attended">Sessions Attended</button>
+            <button type="button" class="tab-btn" data-hist-tab="missed">Sessions Missed</button>
+          </div>
+          <div id="history-container"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/vendor/lucide/lucide.min.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/chatWidget.js"></script>
+  <script src="js/student.js"></script>
+</body>
+</html>

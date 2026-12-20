@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Register — CampusBridge</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body data-page="registration" class="auth-page">
+  <header class="site-header">
+    <div class="container navbar">
+      <a href="/index.html" class="brand">
+        <img src="assets/logo.svg" alt="CampusBridge logo" />
+        <span>CampusBridge</span>
+      </a>
+      <a href="/login.html" class="btn btn-secondary btn-sm">Sign In</a>
+    </div>
+  </header>
+
+  <main class="auth-main">
+    <div class="auth-card auth-card-wide">
+      <div class="auth-card-header">
+        <h1>Create your account</h1>
+        <p>First-year students join as Students. Second to fourth-year students join as Mentors.</p>
+      </div>
+
+      <div id="reg-error" class="alert alert-danger hidden" role="alert"></div>
+
+      <form id="registration-form" novalidate>
+        <div class="form-grid">
+          <div class="form-group">
+            <label class="form-label" for="reg-name">Name <span class="required">*</span></label>
+            <input type="text" id="reg-name" class="form-control" maxlength="120" placeholder="Full Name" required />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="reg-usn">USN Number <span class="required">*</span></label>
+            <input type="text" id="reg-usn" class="form-control" maxlength="20" placeholder="e.g. 1MS25CS001" required />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="reg-year">Current Year <span class="required">*</span></label>
+            <select id="reg-year" class="form-control" required>
+              <option value="">Select year</option>
+              <option value="1">1st Year (Student)</option>
+              <option value="2">2nd Year (Mentor)</option>
+              <option value="3">3rd Year (Mentor)</option>
+              <option value="4">4th Year (Mentor)</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="reg-semester">Semester <span class="required">*</span></label>
+            <select id="reg-semester" class="form-control" required disabled>
+              <option value="">Select year first</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="reg-email">Gmail Address <span class="required">*</span></label>
+            <input type="email" id="reg-email" class="form-control" autocomplete="email" placeholder="you@gmail.com" required />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="reg-department">Department <span class="required">*</span></label>
+            <input type="text" id="reg-department" class="form-control" maxlength="120" placeholder="e.g. CSE, ECE, ISE, ME" required />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="reg-section">Section <span class="required">*</span></label>
+            <input type="text" id="reg-section" class="form-control" maxlength="10" placeholder="e.g. A" required />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="reg-password">Password <span class="required">*</span></label>
+            <input type="password" id="reg-password" class="form-control" minlength="8" autocomplete="new-password" placeholder="Minimum 8 characters" required />
+          </div>
+
+          <div class="form-group full-width">
+            <label class="form-label" for="reg-confirm-password">Confirm Password <span class="required">*</span></label>
+            <input type="password" id="reg-confirm-password" class="form-control" minlength="8" autocomplete="new-password" placeholder="Re-enter password" required />
+          </div>
+
+          <div class="form-group full-width">
+            <div class="alert alert-info" style="margin:0;">
+              <i data-lucide="info"></i>
+              <span id="reg-role-preview">Select your current year to see your assigned role.</span>
+            </div>
+          </div>
+
+          <div id="mentor-extra-fields" class="form-group full-width hidden">
+            <div class="form-grid">
+              <div class="form-group">
+                <label class="form-label" for="reg-skills">Skills (optional)</label>
+                <input type="text" id="reg-skills" class="form-control" placeholder="e.g. C, Python, Data Structures" />
+                <span class="form-hint">Comma-separated list</span>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="reg-expertise">Areas of Expertise (optional)</label>
+                <input type="text" id="reg-expertise" class="form-control" placeholder="e.g. Maths, Placement Prep, Labs" />
+                <span class="form-hint">Comma-separated list</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button type="submit" id="reg-submit-btn" class="btn btn-primary btn-lg btn-block" style="margin-top:1.5rem;">Create Account</button>
+
+        <p class="text-center text-secondary" style="font-size:0.9rem;margin:1rem 0 0;">
+          Already registered? <a href="/login.html" style="font-weight:600;">Sign in</a>
+        </p>
+      </form>
+    </div>
+  </main>
+
+  <script src="/vendor/lucide/lucide.min.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/registration.js"></script>
+</body>
+</html>

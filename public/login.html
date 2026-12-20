@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login — CampusBridge</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body data-page="login" class="auth-page">
+  <header class="site-header">
+    <div class="container navbar">
+      <a href="/index.html" class="brand">
+        <img src="assets/logo.svg" alt="CampusBridge logo" />
+        <span>CampusBridge</span>
+      </a>
+      <a href="/registration.html" class="btn btn-soft btn-sm">Create Account</a>
+    </div>
+  </header>
+
+  <main class="auth-main">
+    <div class="auth-card">
+      <div class="role-switch" role="tablist" aria-label="Login portal selection">
+        <button type="button" class="role-switch-btn active" id="tab-student-login" role="tab">Student Login</button>
+        <button type="button" class="role-switch-btn" id="tab-mentor-login" role="tab">Mentor Login</button>
+      </div>
+
+      <div class="auth-card-header">
+        <h1 id="login-title">Student Login</h1>
+        <p id="login-subtitle">Sign in as a first-year engineering student (Sem 1–2).</p>
+      </div>
+
+      <div id="login-alert" class="hidden" role="alert"></div>
+
+      <form id="login-form" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="login-email">Gmail Address</label>
+          <input type="email" id="login-email" class="form-control" autocomplete="email" placeholder="you@gmail.com" required />
+        </div>
+
+        <div class="form-group">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <label class="form-label" for="login-password">Password</label>
+            <button type="button" id="toggle-password-btn" style="background:none;border:none;color:var(--primary);font-size:0.82rem;font-weight:600;cursor:pointer;padding:0;">Show</button>
+          </div>
+          <input type="password" id="login-password" class="form-control" autocomplete="current-password" placeholder="Enter your password" required />
+        </div>
+
+        <button type="submit" id="login-submit-btn" class="btn btn-primary btn-lg btn-block" style="margin-top:0.5rem;">Sign In as Student</button>
+      </form>
+
+      <p class="text-center text-secondary" style="font-size:0.9rem;margin:1.25rem 0 0;">
+        Don't have an account? <a href="/registration.html" style="font-weight:600;">Register here</a>
+      </p>
+    </div>
+  </main>
+
+  <script src="/vendor/lucide/lucide.min.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+</body>
+</html>
