@@ -9,6 +9,80 @@ const {
 } = require('../utils/validators');
 
 /**
+ * Build WebRTC ICE server configuration from environment variables.
+ * Permanent TURN credentials are only ever returned to authenticated session participants.
+ */
+function buildIceServers() {
+  const servers = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+  ];
+
+  const turnUrl = (process.env.TURN_URL || '').trim();
+  const turnUsername = (process.env.TURN_USERNAME || '').trim();
+  const turnCredential = (process.env.TURN_CREDENTIAL || '').trim();
+
+  if (turnUrl) {
+    const turnEntry = { urls: turnUrl.includes(',') ? turnUrl.split(',').map((u) => u.trim()).filter(Boolean) : turnUrl };
+    if (turnUsername) turnEntry.username = turnUsername;
+    if (turnCredential) turnEntry.credential = turnCredential;
+    servers.push(turnEntry);
+  }
+
+  return servers;
+}
+
+/**
+ * Verify that userId is the assigned mentor or assigned student of sessionId
+ * and that an accepted mentoring connection exists in MongoDB.
+ */
+async function verifySessionParticipant(sessionId, userId) {
+  if (!isValidObjectId(sessionId)) {
+    return { error: 'Invalid session ID.', status: 400 };
+  }
+
+  const session = await Session.findById(sessionId)
+    .populate('mentorId', 'name department currentYear')
+    .populate('studentIds', 'name usn department semester section');
+
+  if (!session) {
+    return { error: 'Mentoring session not found.', status: 404 };
+  }
+
+  const uid = userId.toString();
+  const isMentor = session.mentorId && session.mentorId._id.toString() === uid;
+  const studentDoc = (session.studentIds || []).find((st) => st._id.toString() === uid);
+
+  if (!isMentor && !studentDoc) {
+    return { error: 'You are not authorized to access this mentoring session.', status: 403 };
+  }
+
+  // Enforce one-to-one accepted connection check against MongoDB.
+  const targetStudentId = isMentor
+    ? session.studentIds[0]?._id
+    : studentDoc._id;
+  const targetMentorId = session.mentorId?._id;
+
+  if (!targetStudentId || !targetMentorId) {
+    return { error: 'Session participants are incomplete.', status: 400 };
+  }
+
+  const connected = await hasAcceptedConnection(targetStudentId, targetMentorId);
+  if (!connected) {
+    return {
+      error: 'An accepted mentoring connection is required to access this video session.',
+      status: 403
+    };
+  }
+
+  return {
+    session,
+    role: isMentor ? 'mentor' : 'student',
+    studentDoc: session.studentIds[0]
+  };
+}
+
+/**
  * POST /api/sessions (Student only)
  * Book a mentoring session with an accepted mentor.
  */
@@ -42,7 +116,6 @@ async function bookSession(req, res) {
       return res.status(400).json({ error: 'Invalid date or time value.' });
     }
 
-    // Must have an accepted mentoring request!
     const connected = await hasAcceptedConnection(req.user._id, mentorId);
     if (!connected) {
       return res.status(403).json({
@@ -59,7 +132,8 @@ async function bookSession(req, res) {
       time,
       scheduledAt,
       status: 'scheduled',
-      attendance: []
+      attendance: [],
+      studentJoinTimes: []
     });
 
     await session.populate('mentorId', 'name department currentYear');
@@ -85,8 +159,6 @@ async function bookSession(req, res) {
 
 /**
  * GET /api/sessions
- * Student: returns sessions for My Lessons (upcoming, scheduled, completed) with student's attendance & rating.
- * Mentor: returns sessions for My Classes (upcoming/scheduled, conducted/completed) with attendance names, ratings & feedback.
  */
 async function listSessions(req, res) {
   try {
@@ -110,6 +182,9 @@ async function listSessions(req, res) {
         const myAtt = (s.attendance || []).find(
           (a) => a.studentId.toString() === user._id.toString()
         );
+        const myJoin = (s.studentJoinTimes || []).find(
+          (j) => j.studentId.toString() === user._id.toString()
+        );
         const attStatus = myAtt ? myAtt.status : 'unmarked';
         const myRating = ratingBySession.get(s._id.toString()) || null;
         const canRate = s.status === 'completed' && attStatus === 'present' && !myRating;
@@ -129,8 +204,12 @@ async function listSessions(req, res) {
           date: s.date,
           time: s.time,
           scheduledAt: s.scheduledAt,
-          isUpcoming: s.status === 'scheduled' && new Date(s.scheduledAt) >= now,
+          isUpcoming: s.status === 'in-progress' || (s.status === 'scheduled' && new Date(s.scheduledAt) >= now),
           status: s.status,
+          actualStartTime: s.actualStartTime || null,
+          actualEndTime: s.actualEndTime || null,
+          durationSeconds: s.durationSeconds || 0,
+          joinedAt: myJoin ? myJoin.joinedAt : null,
           attendanceStatus: attStatus,
           canRate,
           myRating: myRating
@@ -142,7 +221,7 @@ async function listSessions(req, res) {
       return res.json({ sessions: items });
     }
 
-    // Mentor view (My Classes + Mentor History)
+    // Mentor view
     const sessions = await Session.find({ mentorId: user._id })
       .populate('studentIds', 'name usn department semester section')
       .sort({ scheduledAt: -1 })
@@ -173,6 +252,10 @@ async function listSessions(req, res) {
       const attMap = new Map(
         (s.attendance || []).map((a) => [a.studentId.toString(), a.status])
       );
+      const joinMap = new Map(
+        (s.studentJoinTimes || []).map((j) => [j.studentId.toString(), j.joinedAt])
+      );
+
       const students = (s.studentIds || []).map((st) => ({
         id: st._id,
         name: st.name,
@@ -180,7 +263,8 @@ async function listSessions(req, res) {
         department: st.department,
         semester: st.semester,
         section: st.section,
-        attendanceStatus: attMap.get(st._id.toString()) || 'unmarked'
+        attendanceStatus: attMap.get(st._id.toString()) || 'unmarked',
+        joinedAt: joinMap.get(st._id.toString()) || null
       }));
 
       const attendedStudents = students.filter((st) => st.attendanceStatus === 'present');
@@ -193,8 +277,11 @@ async function listSessions(req, res) {
         date: s.date,
         time: s.time,
         scheduledAt: s.scheduledAt,
-        isUpcoming: s.status === 'scheduled' && new Date(s.scheduledAt) >= now,
+        isUpcoming: s.status === 'in-progress' || (s.status === 'scheduled' && new Date(s.scheduledAt) >= now),
         status: s.status,
+        actualStartTime: s.actualStartTime || null,
+        actualEndTime: s.actualEndTime || null,
+        durationSeconds: s.durationSeconds || 0,
         students,
         attendedCount: attendedStudents.length,
         attendedStudents: attendedStudents.map((st) => st.name),
@@ -212,7 +299,6 @@ async function listSessions(req, res) {
 
 /**
  * GET /api/sessions/history (Student only)
- * Derived directly from Session and attendance records — no duplicate history collection.
  */
 async function getStudentHistory(req, res) {
   try {
@@ -225,6 +311,9 @@ async function getStudentHistory(req, res) {
       const entry = (s.attendance || []).find(
         (a) => a.studentId.toString() === req.user._id.toString()
       );
+      const joinEntry = (s.studentJoinTimes || []).find(
+        (j) => j.studentId.toString() === req.user._id.toString()
+      );
       return {
         id: s._id,
         mentor: s.mentorId
@@ -235,6 +324,10 @@ async function getStudentHistory(req, res) {
         date: s.date,
         time: s.time,
         status: s.status,
+        actualStartTime: s.actualStartTime || null,
+        actualEndTime: s.actualEndTime || null,
+        durationSeconds: s.durationSeconds || 0,
+        joinedAt: joinEntry ? joinEntry.joinedAt : null,
         attendanceStatus: entry ? entry.status : 'unmarked'
       };
     });
@@ -259,8 +352,220 @@ async function getStudentHistory(req, res) {
 }
 
 /**
+ * GET /api/sessions/:id/call
+ * Returns authenticated call room details + ICE server configuration for authorized participants only.
+ */
+async function getSessionCallInfo(req, res) {
+  try {
+    const check = await verifySessionParticipant(req.params.id, req.user._id);
+    if (check.error) {
+      return res.status(check.status).json({ error: check.error });
+    }
+
+    const { session, role, studentDoc } = check;
+    if (session.status === 'completed') {
+      return res.status(400).json({ error: 'This mentoring session has already been completed.' });
+    }
+    if (role === 'student' && session.status !== 'in-progress') {
+      return res.status(403).json({
+        error: 'Waiting for the mentor to start this session before joining.'
+      });
+    }
+
+    const joinEntry = (session.studentJoinTimes || []).find(
+      (j) => j.studentId.toString() === studentDoc._id.toString()
+    );
+
+    return res.json({
+      call: {
+        sessionId: session._id,
+        topic: session.topic,
+        category: session.category,
+        date: session.date,
+        time: session.time,
+        status: session.status,
+        actualStartTime: session.actualStartTime,
+        myRole: role,
+        mentor: {
+          id: session.mentorId._id,
+          name: session.mentorId.name,
+          department: session.mentorId.department
+        },
+        student: {
+          id: studentDoc._id,
+          name: studentDoc.name,
+          usn: studentDoc.usn,
+          joinedAt: joinEntry ? joinEntry.joinedAt : null
+        },
+        iceServers: buildIceServers()
+      }
+    });
+  } catch (error) {
+    console.error('Get session call info error:', error.message);
+    return res.status(500).json({ error: 'Unable to load video call details.' });
+  }
+}
+
+/**
+ * PATCH /api/sessions/:id/start (Mentor only)
+ * Marks session as in-progress, records actualStartTime, and notifies the assigned student in real time.
+ */
+async function startSession(req, res) {
+  try {
+    const check = await verifySessionParticipant(req.params.id, req.user._id);
+    if (check.error) {
+      return res.status(check.status).json({ error: check.error });
+    }
+    if (check.role !== 'mentor') {
+      return res.status(403).json({ error: 'Only the assigned mentor can start this session.' });
+    }
+
+    const { session, studentDoc } = check;
+    if (session.status === 'completed') {
+      return res.status(400).json({ error: 'Completed sessions cannot be started again.' });
+    }
+
+    if (session.status !== 'in-progress') {
+      session.status = 'in-progress';
+      if (!session.actualStartTime) {
+        session.actualStartTime = new Date();
+      }
+      await session.save();
+    }
+
+    const io = req.app.get('io');
+    if (io) {
+      const payload = {
+        sessionId: session._id.toString(),
+        status: session.status,
+        actualStartTime: session.actualStartTime,
+        topic: session.topic,
+        mentorName: session.mentorId.name
+      };
+      io.to(`user:${studentDoc._id.toString()}`).emit('session:started', payload);
+      io.to(`video:${session._id.toString()}`).emit('session:started', payload);
+    }
+
+    return res.json({
+      message: 'Session started. Waiting for student to join.',
+      session: {
+        id: session._id,
+        status: session.status,
+        actualStartTime: session.actualStartTime
+      }
+    });
+  } catch (error) {
+    console.error('Start session error:', error.message);
+    return res.status(500).json({ error: 'Unable to start session.' });
+  }
+}
+
+/**
+ * PATCH /api/sessions/:id/end (Mentor only)
+ * Ends the live session, calculates duration, records attendance (auto-derived from student join time
+ * with optional mentor override), and notifies participants via Socket.IO.
+ */
+async function endSession(req, res) {
+  try {
+    const check = await verifySessionParticipant(req.params.id, req.user._id);
+    if (check.error) {
+      return res.status(check.status).json({ error: check.error });
+    }
+    if (check.role !== 'mentor') {
+      return res.status(403).json({ error: 'Only the assigned mentor can end this session.' });
+    }
+
+    const { session, studentDoc } = check;
+    if (session.status === 'completed') {
+      return res.json({
+        message: 'Session was already completed.',
+        session: {
+          id: session._id,
+          status: session.status,
+          actualStartTime: session.actualStartTime,
+          actualEndTime: session.actualEndTime,
+          durationSeconds: session.durationSeconds
+        }
+      });
+    }
+
+    const now = new Date();
+    session.status = 'completed';
+    if (!session.actualStartTime) {
+      session.actualStartTime = now;
+    }
+    session.actualEndTime = now;
+    session.durationSeconds = Math.max(
+      0,
+      Math.round((session.actualEndTime.getTime() - session.actualStartTime.getTime()) / 1000)
+    );
+
+    const allowedStudentIds = new Set(session.studentIds.map((st) => st._id.toString()));
+    const joinedSet = new Set((session.studentJoinTimes || []).map((j) => j.studentId.toString()));
+    const attMap = new Map(
+      (session.attendance || []).map((a) => [a.studentId.toString(), a.status])
+    );
+
+    // Mentor explicit override (optional confirmation checkbox/list)
+    if (Array.isArray((req.body || {}).attendance)) {
+      for (const entry of req.body.attendance) {
+        if (!entry || !isValidObjectId(entry.studentId)) continue;
+        const sid = entry.studentId.toString();
+        const st = cleanString(entry.status, 20).toLowerCase();
+        if (allowedStudentIds.has(sid) && ATTENDANCE_STATUSES.includes(st)) {
+          attMap.set(sid, st);
+        }
+      }
+    }
+
+    // Default any unmarked student based on actual join record
+    for (const sid of allowedStudentIds) {
+      if (!attMap.has(sid)) {
+        attMap.set(sid, joinedSet.has(sid) ? 'present' : 'absent');
+      }
+    }
+
+    session.attendance = Array.from(attMap.entries()).map(([studentId, status]) => ({
+      studentId,
+      status
+    }));
+
+    await session.save();
+
+    const io = req.app.get('io');
+    if (io) {
+      const payload = {
+        sessionId: session._id.toString(),
+        status: session.status,
+        actualStartTime: session.actualStartTime,
+        actualEndTime: session.actualEndTime,
+        durationSeconds: session.durationSeconds
+      };
+      io.to(`video:${session._id.toString()}`).emit('session:ended', payload);
+      io.to(`user:${studentDoc._id.toString()}`).emit('session:ended', payload);
+      io.to(`user:${req.user._id.toString()}`).emit('session:ended', payload);
+    }
+
+    return res.json({
+      message: 'Session ended and attendance recorded.',
+      session: {
+        id: session._id,
+        status: session.status,
+        actualStartTime: session.actualStartTime,
+        actualEndTime: session.actualEndTime,
+        durationSeconds: session.durationSeconds,
+        attendance: session.attendance
+      }
+    });
+  } catch (error) {
+    console.error('End session error:', error.message);
+    return res.status(500).json({ error: 'Unable to end session.' });
+  }
+}
+
+/**
  * PATCH /api/sessions/:id/manage (Mentor only)
- * Mark attendance (present / absent per student) and optionally mark session as completed.
+ * Manual attendance adjustment and optional completion from My Classes.
  */
 async function manageSession(req, res) {
   try {
@@ -298,7 +603,15 @@ async function manageSession(req, res) {
     }
 
     if (markCompleted === true) {
+      const now = new Date();
       session.status = 'completed';
+      if (session.actualStartTime && !session.actualEndTime) {
+        session.actualEndTime = now;
+        session.durationSeconds = Math.max(
+          0,
+          Math.round((now.getTime() - session.actualStartTime.getTime()) / 1000)
+        );
+      }
     }
 
     await session.save();
@@ -317,8 +630,6 @@ async function manageSession(req, res) {
 
 /**
  * POST /api/sessions/:id/rate (Student only)
- * Submit 1-5 star rating and written feedback after attending a completed session.
- * Enforces strictly ONE rating per student per completed session.
  */
 async function rateSession(req, res) {
   try {
@@ -394,9 +705,14 @@ async function rateSession(req, res) {
 }
 
 module.exports = {
+  buildIceServers,
+  verifySessionParticipant,
   bookSession,
   listSessions,
   getStudentHistory,
+  getSessionCallInfo,
+  startSession,
+  endSession,
   manageSession,
   rateSession
 };

@@ -34,61 +34,18 @@ function switchSection(sectionKey, closeMobileSidebar) {
   if (sectionKey === 'requests') loadRequests();
 }
 
-/* ---------- Edit Mentor Skills & Expertise Modal ---------- */
+/* ---------- Edit Mentor Profile (shared modal) ---------- */
 function openEditMentorProfileModal() {
-  const backdrop = document.createElement('div');
-  backdrop.className = 'modal-backdrop';
-  backdrop.innerHTML = `
-    <div class="modal" role="dialog" aria-modal="true">
-      <div class="modal-header">
-        <h3>Update Skills &amp; Expertise</h3>
-        <button type="button" class="modal-close" data-close>×</button>
-      </div>
-      <form id="mentor-profile-form">
-        <div class="modal-body">
-          <div class="form-group">
-            <label class="form-label" for="mp-name">Name</label>
-            <input type="text" id="mp-name" class="form-control" value="${escapeHtml(mentorUser.name)}" required />
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="mp-skills">Skills</label>
-            <input type="text" id="mp-skills" class="form-control" value="${escapeHtml((mentorUser.skills || []).join(', '))}" placeholder="e.g. C, Python, Data Structures" />
-            <span class="form-hint">Comma-separated list displayed to students.</span>
-          </div>
-          <div class="form-group" style="margin-bottom:0;">
-            <label class="form-label" for="mp-expertise">Areas of Expertise</label>
-            <input type="text" id="mp-expertise" class="form-control" value="${escapeHtml((mentorUser.expertise || []).join(', '))}" placeholder="e.g. Placement Prep, Internship Guidance, Labs" />
-            <span class="form-hint">Comma-separated list displayed to students.</span>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" data-close>Cancel</button>
-          <button type="submit" class="btn btn-primary">Save Changes</button>
-        </div>
-      </form>
-    </div>
-  `;
-  const close = () => backdrop.remove();
-  backdrop.addEventListener('click', (e) => {
-    if (e.target === backdrop || e.target.closest('[data-close]')) close();
+  openEditProfileModal(mentorUser, (updated) => {
+    mentorUser = { ...mentorUser, ...updated };
+    document.getElementById('user-avatar').textContent = mentorUser.name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((x) => x[0].toUpperCase())
+      .join('');
+    document.getElementById('user-name').textContent = mentorUser.name;
   });
-  backdrop.querySelector('#mentor-profile-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try {
-      const res = await API.put('/api/users/profile', {
-        name: backdrop.querySelector('#mp-name').value.trim(),
-        skills: backdrop.querySelector('#mp-skills').value,
-        expertise: backdrop.querySelector('#mp-expertise').value
-      });
-      mentorUser = res.user;
-      document.getElementById('user-name').textContent = mentorUser.name;
-      showToast('Profile updated successfully.', 'success');
-      close();
-    } catch (err) {
-      showToast(err.message || 'Unable to update profile.', 'error');
-    }
-  });
-  document.body.appendChild(backdrop);
 }
 
 /* ---------- 1. HOME: Resources & Upload Modal ---------- */
@@ -363,7 +320,7 @@ function renderClasses() {
   const container = document.getElementById('classes-container');
   const list =
     currentClassTab === 'scheduled'
-      ? cachedClasses.filter((c) => c.status === 'scheduled')
+      ? cachedClasses.filter((c) => c.status === 'scheduled' || c.status === 'in-progress')
       : cachedClasses.filter((c) => c.status === 'completed');
 
   if (list.length === 0) {
@@ -379,13 +336,26 @@ function renderClasses() {
   }
 
   container.innerHTML = list
-    .map(
-      (s) => `
+    .map((s) => {
+      const statusBadgeClass =
+        s.status === 'completed'
+          ? 'badge-success'
+          : s.status === 'in-progress'
+            ? 'badge-primary'
+            : 'badge-warning';
+      const statusLabel =
+        s.status === 'in-progress'
+          ? 'In Progress'
+          : s.status === 'completed'
+            ? 'Completed'
+            : 'Scheduled';
+
+      return `
       <article class="card" style="margin-bottom:1rem;" data-session-card="${escapeHtml(s.id)}">
         <div class="section-bar" style="margin-bottom:0.5rem;">
           <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
             <span class="badge badge-primary">${escapeHtml(s.category)}</span>
-            <span class="badge ${s.status === 'completed' ? 'badge-success' : 'badge-warning'}" style="text-transform:capitalize;">${escapeHtml(s.status)}</span>
+            <span class="badge ${statusBadgeClass}">${escapeHtml(statusLabel)}</span>
           </div>
           <span class="text-muted" style="font-size:0.86rem;">${escapeHtml(formatDate(s.date))} · ${escapeHtml(formatTime24To12(s.time))}</span>
         </div>
@@ -400,6 +370,7 @@ function renderClasses() {
                 <div>
                   <strong>${escapeHtml(st.name)}</strong>
                   <span class="text-muted" style="font-size:0.82rem;margin-left:0.4rem;">${escapeHtml(st.usn)} · ${escapeHtml(st.department)} · Sem ${escapeHtml(st.semester)}</span>
+                  ${st.joinedAt ? `<div class="text-muted" style="font-size:0.78rem;">Joined call at ${escapeHtml(formatTime(st.joinedAt))}</div>` : ''}
                 </div>
                 <select class="form-control" style="width:auto;padding:0.35rem 0.6rem;font-size:0.85rem;" data-att-student="${escapeHtml(st.id)}" data-att-session="${escapeHtml(s.id)}">
                   <option value="" ${st.attendanceStatus === 'unmarked' ? 'selected' : ''}>Not Marked</option>
@@ -413,6 +384,14 @@ function renderClasses() {
         </div>
 
         <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-bottom:${s.status === 'completed' || s.ratings.length ? '0.85rem' : '0'};">
+          ${
+            s.status === 'scheduled'
+              ? `<button type="button" class="btn btn-primary btn-sm" data-start-sess="${escapeHtml(s.id)}"><i data-lucide="video"></i>Start Session</button>`
+              : s.status === 'in-progress'
+                ? `<a href="/video-call.html?sessionId=${encodeURIComponent(s.id)}" class="btn btn-primary btn-sm"><i data-lucide="video"></i>Rejoin Session</a>
+                   <button type="button" class="btn btn-danger-outline btn-sm" data-end-sess="${escapeHtml(s.id)}">End Session</button>`
+                : ''
+          }
           <button type="button" class="btn btn-secondary btn-sm" data-save-att="${escapeHtml(s.id)}">Save Attendance</button>
           ${s.status !== 'completed' ? `<button type="button" class="btn btn-success btn-sm" data-complete-sess="${escapeHtml(s.id)}">Mark Completed</button>` : ''}
         </div>
@@ -421,7 +400,8 @@ function renderClasses() {
           s.status === 'completed'
             ? `
           <div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:0.85rem;font-size:0.88rem;">
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0.65rem;">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0.65rem;">
+              <div><span class="text-muted">Duration</span><div style="font-weight:700;">${escapeHtml(formatDuration(s.durationSeconds))}</div></div>
               <div><span class="text-muted">Attended Count</span><div style="font-weight:700;">${escapeHtml(s.attendedCount)}</div></div>
               <div><span class="text-muted">Attended</span><div>${s.attendedStudents.length ? escapeHtml(s.attendedStudents.join(', ')) : 'None'}</div></div>
               <div><span class="text-muted">Did Not Attend</span><div>${s.absentStudents.length ? escapeHtml(s.absentStudents.join(', ')) : 'None'}</div></div>
@@ -448,8 +428,8 @@ function renderClasses() {
             : ''
         }
       </article>
-    `
-    )
+    `;
+    })
     .join('');
 
   const collectAttendance = (sessionId) => {
@@ -461,6 +441,44 @@ function renderClasses() {
     });
     return entries;
   };
+
+  container.querySelectorAll('[data-start-sess]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const sid = btn.dataset.startSess;
+      btn.disabled = true;
+      btn.textContent = 'Starting...';
+      try {
+        await API.patch(`/api/sessions/${encodeURIComponent(sid)}/start`, {});
+        window.location.href = `/video-call.html?sessionId=${encodeURIComponent(sid)}`;
+      } catch (err) {
+        showToast(err.message || 'Unable to start session.', 'error');
+        btn.disabled = false;
+        btn.textContent = 'Start Session';
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-end-sess]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const sid = btn.dataset.endSess;
+      const ok = await showConfirmDialog({
+        title: 'End live session?',
+        message: 'This will mark the session as completed, record attendance, and disconnect any active video call.',
+        confirmText: 'End Session'
+      });
+      if (!ok) return;
+      try {
+        const res = await API.patch(`/api/sessions/${encodeURIComponent(sid)}/end`, {
+          attendance: collectAttendance(sid)
+        });
+        showToast(res.message || 'Session ended.', 'success');
+        loadClasses();
+        refreshProfileRating();
+      } catch (err) {
+        showToast(err.message || 'Unable to end session.', 'error');
+      }
+    });
+  });
 
   container.querySelectorAll('[data-save-att]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -504,7 +522,9 @@ async function loadClasses() {
   try {
     const data = await API.get('/api/sessions');
     cachedClasses = data.sessions || [];
-    document.getElementById('cls-scheduled-count').textContent = cachedClasses.filter((c) => c.status === 'scheduled').length;
+    document.getElementById('cls-scheduled-count').textContent = cachedClasses.filter(
+      (c) => c.status === 'scheduled' || c.status === 'in-progress'
+    ).length;
     document.getElementById('cls-completed-count').textContent = cachedClasses.filter((c) => c.status === 'completed').length;
     renderClasses();
   } catch (err) {

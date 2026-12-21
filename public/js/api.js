@@ -191,6 +191,17 @@ function formatFileSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function formatDuration(totalSeconds) {
+  const sec = Number(totalSeconds) || 0;
+  if (sec <= 0) return '—';
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
 function formatBadgeClass(format) {
   const map = {
     pdf: 'badge-danger',
@@ -396,6 +407,7 @@ window.formatTime = formatTime;
 window.formatTime24To12 = formatTime24To12;
 window.formatRelativeTime = formatRelativeTime;
 window.formatFileSize = formatFileSize;
+window.formatDuration = formatDuration;
 window.formatBadgeClass = formatBadgeClass;
 window.categoryLabel = categoryLabel;
 window.renderStars = renderStars;

@@ -3,7 +3,7 @@
    Used by both student-dashboard.html and mentor-dashboard.html.
    ========================================================================== */
 
-function createChatWidget({ currentUser, onUnreadChange }) {
+function createChatWidget({ currentUser, onUnreadChange, onSessionEvent }) {
   let socket = null;
   let connections = [];
   let activePeerId = null;
@@ -222,6 +222,14 @@ function createChatWidget({ currentUser, onUnreadChange }) {
         const active = connections.find((c) => String(c.peer.id) === String(activePeerId));
         typingEl.textContent = isTyping ? `${active?.peer?.name || 'User'} is typing...` : '';
       }
+    });
+
+    // Forward real-time session start/end events through the existing Socket.IO connection
+    socket.on('session:started', (payload) => {
+      if (typeof onSessionEvent === 'function') onSessionEvent('started', payload);
+    });
+    socket.on('session:ended', (payload) => {
+      if (typeof onSessionEvent === 'function') onSessionEvent('ended', payload);
     });
   }
 

@@ -407,7 +407,7 @@ function renderLessons() {
   if (currentLessonTab === 'upcoming') {
     list = cachedSessions.filter((s) => s.isUpcoming);
   } else if (currentLessonTab === 'scheduled') {
-    list = cachedSessions.filter((s) => s.status === 'scheduled');
+    list = cachedSessions.filter((s) => s.status === 'scheduled' || s.status === 'in-progress');
   } else {
     list = cachedSessions.filter((s) => s.status === 'completed');
   }
@@ -425,12 +425,25 @@ function renderLessons() {
   }
 
   container.innerHTML = `<div class="cards-grid">${list
-    .map(
-      (s) => `
+    .map((s) => {
+      const statusBadgeClass =
+        s.status === 'completed'
+          ? 'badge-success'
+          : s.status === 'in-progress'
+            ? 'badge-primary'
+            : 'badge-warning';
+      const statusLabel =
+        s.status === 'in-progress'
+          ? 'In Progress'
+          : s.status === 'completed'
+            ? 'Completed'
+            : 'Scheduled';
+
+      return `
       <article class="card">
         <div class="resource-card-top" style="margin-bottom:0.6rem;">
           <span class="badge badge-primary">${escapeHtml(s.category)}</span>
-          <span class="badge ${s.status === 'completed' ? 'badge-success' : 'badge-warning'}" style="text-transform:capitalize;">${escapeHtml(s.status)}</span>
+          <span class="badge ${statusBadgeClass}">${escapeHtml(statusLabel)}</span>
         </div>
         <h4 style="margin:0 0 0.3rem;">${escapeHtml(s.topic)}</h4>
         <div class="text-secondary" style="font-size:0.88rem;margin-bottom:0.5rem;">
@@ -439,13 +452,25 @@ function renderLessons() {
         <div class="text-muted" style="font-size:0.84rem;display:flex;gap:0.9rem;flex-wrap:wrap;margin-bottom:0.75rem;">
           <span>${escapeHtml(formatDate(s.date))}</span>
           <span>${escapeHtml(formatTime24To12(s.time))}</span>
+          ${s.durationSeconds ? `<span>Duration: ${escapeHtml(formatDuration(s.durationSeconds))}</span>` : ''}
           ${s.attendanceStatus !== 'unmarked' ? `<span class="badge ${s.attendanceStatus === 'present' ? 'badge-success' : 'badge-danger'}">${s.attendanceStatus === 'present' ? 'Attended' : 'Missed'}</span>` : ''}
         </div>
+        ${
+          s.status === 'in-progress'
+            ? `<div style="margin-bottom:0.5rem;">
+                 <a href="/video-call.html?sessionId=${encodeURIComponent(s.id)}" class="btn btn-success btn-sm">
+                   <i data-lucide="video"></i>Join Session
+                 </a>
+               </div>`
+            : s.status === 'scheduled'
+              ? `<p class="text-muted" style="font-size:0.82rem;margin:0 0 0.5rem;">Waiting for mentor to start the session.</p>`
+              : ''
+        }
         ${s.myRating ? `<div>${renderStars(s.myRating.rating)}${s.myRating.feedback ? `<p class="text-secondary" style="font-size:0.84rem;margin:0.3rem 0 0;">"${escapeHtml(s.myRating.feedback)}"</p>` : ''}</div>` : ''}
         ${s.canRate ? `<button type="button" class="btn btn-primary btn-sm" data-rate-session="${escapeHtml(s.id)}">Rate Session</button>` : ''}
       </article>
-    `
-    )
+    `;
+    })
     .join('')}</div>`;
 
   container.querySelectorAll('[data-rate-session]').forEach((btn) => {
@@ -547,13 +572,37 @@ document.addEventListener('DOMContentLoaded', async () => {
   studentUser = user;
 
   const closeSidebar = setupSidebarMobile();
-  document.getElementById('user-avatar').textContent = user.name.trim().split(/\s+/).slice(0, 2).map((x) => x[0].toUpperCase()).join('');
-  document.getElementById('user-name').textContent = user.name;
-  document.getElementById('user-meta').textContent = `Year ${user.currentYear} · Sem ${user.semester} · Sec ${user.section}`;
-  document.getElementById('topbar-usn').textContent = user.usn;
+  const applyUserUi = (u) => {
+    document.getElementById('user-avatar').textContent = u.name.trim().split(/\s+/).slice(0, 2).map((x) => x[0].toUpperCase()).join('');
+    document.getElementById('user-name').textContent = u.name;
+    document.getElementById('user-meta').textContent = `Year ${u.currentYear} · Sem ${u.semester} · Sec ${u.section}`;
+    document.getElementById('topbar-usn').textContent = u.usn;
+  };
+  applyUserUi(user);
+  document.getElementById('edit-student-profile-btn').addEventListener('click', () => {
+    openEditProfileModal(studentUser, (updated) => {
+      studentUser = updated;
+      applyUserUi(updated);
+    });
+  });
   document.getElementById('logout-btn').addEventListener('click', logoutUser);
 
-  chatWidget = createChatWidget({ currentUser: user });
+  chatWidget = createChatWidget({
+    currentUser: user,
+    onSessionEvent: (eventType, payload) => {
+      if (eventType === 'started') {
+        showToast(`${payload.mentorName || 'Your mentor'} started "${payload.topic || 'your session'}". You can join now!`, 'success', 6000);
+      } else if (eventType === 'ended') {
+        showToast('A mentoring session has ended.', 'info', 4000);
+      }
+      if (document.getElementById('section-lessons')?.classList.contains('active')) {
+        loadLessons();
+      }
+      if (document.getElementById('section-history')?.classList.contains('active')) {
+        loadHistory();
+      }
+    }
+  });
   chatWidget.loadConnections();
 
   document.querySelectorAll('.sidebar-link[data-section]').forEach((btn) => {

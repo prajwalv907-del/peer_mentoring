@@ -151,6 +151,152 @@ document.addEventListener('DOMContentLoaded', () => {
   refreshIcons();
 });
 
+function openEditProfileModal(user, onUpdated) {
+  const isMentor = user.role === 'mentor';
+  const yearSemMap = { 1: [1, 2], 2: [3, 4], 3: [5, 6], 4: [7, 8] };
+  const allowedYears = isMentor ? [2, 3, 4] : [1];
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.innerHTML = `
+    <div class="modal" role="dialog" aria-modal="true" style="max-width:540px;">
+      <div class="modal-header">
+        <h3>Update Profile</h3>
+        <button type="button" class="modal-close" data-close aria-label="Close">×</button>
+      </div>
+      <form id="edit-profile-form">
+        <div class="modal-body">
+          <div id="edit-profile-error" class="alert alert-danger hidden"></div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label" for="ep-name">Name <span class="required">*</span></label>
+              <input type="text" id="ep-name" class="form-control" maxlength="120" value="${escapeHtml(user.name)}" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ep-usn">USN Number <span class="required">*</span></label>
+              <input type="text" id="ep-usn" class="form-control" maxlength="20" value="${escapeHtml(user.usn || '')}" required />
+            </div>
+            <div class="form-group full-width">
+              <label class="form-label" for="ep-email">Gmail Address</label>
+              <input type="email" id="ep-email" class="form-control" value="${escapeHtml(user.email || '')}" readonly />
+              <span class="form-hint">Email address cannot be changed.</span>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ep-department">Department <span class="required">*</span></label>
+              <input type="text" id="ep-department" class="form-control" maxlength="120" value="${escapeHtml(user.department || '')}" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ep-section">Section <span class="required">*</span></label>
+              <input type="text" id="ep-section" class="form-control" maxlength="10" value="${escapeHtml(user.section || '')}" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ep-year">Current Year <span class="required">*</span></label>
+              <select id="ep-year" class="form-control" required>
+                ${allowedYears.map((y) => `<option value="${y}" ${Number(user.currentYear) === y ? 'selected' : ''}>Year ${y}</option>`).join('')}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ep-semester">Semester <span class="required">*</span></label>
+              <select id="ep-semester" class="form-control" required></select>
+            </div>
+            ${
+              isMentor
+                ? `
+              <div class="form-group full-width">
+                <label class="form-label" for="ep-skills">Skills</label>
+                <input type="text" id="ep-skills" class="form-control" value="${escapeHtml((user.skills || []).join(', '))}" placeholder="e.g. C, Python, Data Structures" />
+                <span class="form-hint">Comma-separated list displayed to students.</span>
+              </div>
+              <div class="form-group full-width">
+                <label class="form-label" for="ep-expertise">Areas of Expertise</label>
+                <input type="text" id="ep-expertise" class="form-control" value="${escapeHtml((user.expertise || []).join(', '))}" placeholder="e.g. Placement Prep, Labs, Career Guidance" />
+                <span class="form-hint">Comma-separated list displayed to students.</span>
+              </div>
+            `
+                : ''
+            }
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close>Cancel</button>
+          <button type="submit" id="ep-save-btn" class="btn btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  `;
+
+  const yearSelect = backdrop.querySelector('#ep-year');
+  const semSelect = backdrop.querySelector('#ep-semester');
+  const usnInput = backdrop.querySelector('#ep-usn');
+  const secInput = backdrop.querySelector('#ep-section');
+  const errBox = backdrop.querySelector('#edit-profile-error');
+  const saveBtn = backdrop.querySelector('#ep-save-btn');
+
+  const syncSemesters = (preferredSem) => {
+    const sems = yearSemMap[Number(yearSelect.value)] || [];
+    semSelect.innerHTML = sems
+      .map((s) => `<option value="${s}" ${Number(preferredSem) === s ? 'selected' : ''}>Semester ${s}</option>`)
+      .join('');
+  };
+
+  syncSemesters(user.semester);
+  yearSelect.addEventListener('change', () => syncSemesters(null));
+  usnInput.addEventListener('input', () => {
+    usnInput.value = usnInput.value.toUpperCase().replace(/\s+/g, '');
+  });
+  secInput.addEventListener('input', () => {
+    secInput.value = secInput.value.toUpperCase();
+  });
+
+  const close = () => {
+    document.removeEventListener('keydown', onKey);
+    backdrop.remove();
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') close();
+  };
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop || e.target.closest('[data-close]')) close();
+  });
+
+  backdrop.querySelector('#edit-profile-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errBox.classList.add('hidden');
+
+    const payload = {
+      name: backdrop.querySelector('#ep-name').value.trim(),
+      usn: usnInput.value.trim().toUpperCase(),
+      department: backdrop.querySelector('#ep-department').value.trim(),
+      section: secInput.value.trim().toUpperCase(),
+      currentYear: Number(yearSelect.value),
+      semester: Number(semSelect.value)
+    };
+    if (isMentor) {
+      payload.skills = backdrop.querySelector('#ep-skills').value;
+      payload.expertise = backdrop.querySelector('#ep-expertise').value;
+    }
+
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Saving...';
+
+    try {
+      const res = await API.put('/api/users/profile', payload);
+      showToast(res.message || 'Profile updated successfully.', 'success');
+      if (typeof onUpdated === 'function') onUpdated(res.user);
+      close();
+    } catch (err) {
+      errBox.textContent = err.message || 'Unable to update profile.';
+      errBox.classList.remove('hidden');
+      saveBtn.disabled = false;
+      saveBtn.textContent = 'Save Changes';
+    }
+  });
+
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(backdrop);
+}
+
 window.requireRoleSession = requireRoleSession;
 window.logoutUser = logoutUser;
 window.setupSidebarMobile = setupSidebarMobile;
+window.openEditProfileModal = openEditProfileModal;

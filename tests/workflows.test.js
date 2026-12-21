@@ -9,6 +9,8 @@ const { getRedirectPath } = require('../controllers/authController');
 const { requireRole } = require('../middleware/roleMiddleware');
 const { verifyCsrf } = require('../middleware/authMiddleware');
 const { isDriveConfigured } = require('../services/googleDriveService');
+const { buildIceServers } = require('../controllers/sessionController');
+const { SESSION_STATUSES } = require('../utils/validators');
 
 function mockRes() {
   return {
@@ -204,12 +206,64 @@ test('Express server serves exact pages, protects all API routes, and has no adm
       }
     }
 
-    // Verify local Lucide vendor bundle & CSS
+    // Verify local Lucide vendor bundle, CSS & video call assets
     assert.equal((await fetch(`${base}/vendor/lucide/lucide.min.js`)).status, 200);
     assert.equal((await fetch(`${base}/css/style.css`)).status, 200);
     assert.equal((await fetch(`${base}/js/chatWidget.js`)).status, 200);
+    assert.equal((await fetch(`${base}/video-call.html`)).status, 200);
+    assert.equal((await fetch(`${base}/css/video-call.css`)).status, 200);
+    assert.equal((await fetch(`${base}/js/video-call.js`)).status, 200);
+
+    // Every getElementById referenced in video-call.js must exist in video-call.html
+    const videoHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'video-call.html'), 'utf8');
+    const videoJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'video-call.js'), 'utf8');
+    const videoIds = new Set([...videoHtml.matchAll(/id="([^"]+)"/g)].map((m) => m[1]));
+    for (const m of videoJs.matchAll(/getElementById\('([^']+)'\)/g)) {
+      assert.ok(videoIds.has(m[1]), `video-call.js references missing #${m[1]}`);
+    }
+
+    // Video session endpoints reject unauthenticated callers
+    assert.equal((await fetch(`${base}/api/sessions/507f1f77bcf86cd799439011/call`)).status, 401);
+    assert.equal(
+      (await fetch(`${base}/api/sessions/507f1f77bcf86cd799439011/start`, { method: 'PATCH' })).status,
+      401
+    );
+    assert.equal(
+      (await fetch(`${base}/api/sessions/507f1f77bcf86cd799439011/end`, { method: 'PATCH' })).status,
+      401
+    );
   } finally {
     await new Promise((resolve) => srv.close(resolve));
+  }
+});
+
+test('WebRTC session statuses and ICE/TURN config behave correctly', () => {
+  assert.deepEqual(SESSION_STATUSES, ['scheduled', 'in-progress', 'completed']);
+
+  const prevUrl = process.env.TURN_URL;
+  const prevUser = process.env.TURN_USERNAME;
+  const prevCred = process.env.TURN_CREDENTIAL;
+  try {
+    delete process.env.TURN_URL;
+    const stunOnly = buildIceServers();
+    assert.equal(stunOnly.length, 2);
+    assert.ok(stunOnly[0].urls.startsWith('stun:'));
+
+    process.env.TURN_URL = 'turn:turn.example.com:3478';
+    process.env.TURN_USERNAME = 'u';
+    process.env.TURN_CREDENTIAL = 'p';
+    const withTurn = buildIceServers();
+    assert.equal(withTurn.length, 3);
+    assert.equal(withTurn[2].urls, 'turn:turn.example.com:3478');
+    assert.equal(withTurn[2].username, 'u');
+    assert.equal(withTurn[2].credential, 'p');
+  } finally {
+    if (prevUrl === undefined) delete process.env.TURN_URL;
+    else process.env.TURN_URL = prevUrl;
+    if (prevUser === undefined) delete process.env.TURN_USERNAME;
+    else process.env.TURN_USERNAME = prevUser;
+    if (prevCred === undefined) delete process.env.TURN_CREDENTIAL;
+    else process.env.TURN_CREDENTIAL = prevCred;
   }
 });
 

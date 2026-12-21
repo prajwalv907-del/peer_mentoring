@@ -2,6 +2,10 @@ const User = require('../models/User');
 const Rating = require('../models/Rating');
 const MentoringRequest = require('../models/MentoringRequest');
 const {
+  deriveRoleAndValidateAcademic,
+  normalizeUsn,
+  isValidUsn,
+  isValidSection,
   normalizeStringArray,
   cleanString,
   escapeRegex,
@@ -48,7 +52,8 @@ async function getProfile(req, res) {
 
 /**
  * PUT /api/users/profile
- * Allows mentors to maintain their skills and areas of expertise (and users to update their name).
+ * Allows both students and mentors to update their permitted profile fields.
+ * Email, role, and passwordHash cannot be changed through this endpoint.
  */
 async function updateProfile(req, res) {
   try {
@@ -61,6 +66,55 @@ async function updateProfile(req, res) {
         return res.status(400).json({ error: 'Name must be at least 2 characters.' });
       }
       user.name = name;
+    }
+
+    if (body.usn !== undefined) {
+      const usn = normalizeUsn(body.usn);
+      if (!isValidUsn(usn)) {
+        return res.status(400).json({ error: 'USN must be 5 to 20 alphanumeric characters.' });
+      }
+      if (usn !== user.usn) {
+        const existingUsn = await User.findOne({ _id: { $ne: user._id }, usn });
+        if (existingUsn) {
+          return res.status(409).json({ error: 'This USN is already registered with another account.' });
+        }
+        user.usn = usn;
+      }
+    }
+
+    if (body.department !== undefined) {
+      const department = cleanString(body.department, 120);
+      if (!department) {
+        return res.status(400).json({ error: 'Department cannot be empty.' });
+      }
+      user.department = department;
+    }
+
+    if (body.section !== undefined) {
+      const section = cleanString(body.section, 10).toUpperCase();
+      if (!isValidSection(section)) {
+        return res.status(400).json({ error: 'Please enter a valid section (e.g. A, B, C).' });
+      }
+      user.section = section;
+    }
+
+    if (body.currentYear !== undefined || body.semester !== undefined) {
+      const nextYear = body.currentYear !== undefined ? body.currentYear : user.currentYear;
+      const nextSem = body.semester !== undefined ? body.semester : user.semester;
+      const academic = deriveRoleAndValidateAcademic(nextYear, nextSem);
+      if (!academic.valid) {
+        return res.status(400).json({ error: academic.error });
+      }
+      if (academic.role !== user.role) {
+        return res.status(400).json({
+          error:
+            user.role === 'student'
+              ? 'Student accounts must remain in Year 1 (Semester 1 or 2).'
+              : 'Mentor accounts must remain in Year 2 to Year 4 (Semester 3 to 8).'
+        });
+      }
+      user.currentYear = academic.currentYear;
+      user.semester = academic.semester;
     }
 
     if (user.role === 'mentor') {
@@ -78,6 +132,9 @@ async function updateProfile(req, res) {
       user: user.toSafeJSON()
     });
   } catch (error) {
+    if (error && error.code === 11000) {
+      return res.status(409).json({ error: 'This USN is already registered with another account.' });
+    }
     console.error('Update profile error:', error.message);
     return res.status(500).json({ error: 'Unable to update profile.' });
   }

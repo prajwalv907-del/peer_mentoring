@@ -33,7 +33,7 @@ const SESSION_CATEGORIES = [
 ];
 
 const REQUEST_STATUSES = ['pending', 'accepted', 'rejected'];
-const SESSION_STATUSES = ['scheduled', 'completed'];
+const SESSION_STATUSES = ['scheduled', 'in-progress', 'completed'];
 const ATTENDANCE_STATUSES = ['present', 'absent'];
 
 const USN_REGEX = /^[A-Z0-9]{5,20}$/;

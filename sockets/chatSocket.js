@@ -1,7 +1,9 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Message = require('../models/Message');
+const Session = require('../models/Session');
 const { verifyAcceptedPair } = require('../controllers/chatController');
+const { verifySessionParticipant } = require('../controllers/sessionController');
 const { cleanString } = require('../utils/validators');
 
 function parseCookieHeader(header) {
@@ -24,10 +26,30 @@ function parseCookieHeader(header) {
 
 function initChatSocket(io) {
   const onlineUsers = new Map();
+  // Active one-to-one video rooms: sessionId -> Map<userId, socketId>
+  const videoRooms = new Map();
 
   function isUserOnline(userId) {
     const sockets = onlineUsers.get(String(userId));
     return Boolean(sockets && sockets.size > 0);
+  }
+
+  function removeSocketFromVideoRooms(socket) {
+    for (const [sessionId, participants] of videoRooms.entries()) {
+      for (const [uid, sid] of participants.entries()) {
+        if (sid === socket.id) {
+          participants.delete(uid);
+          socket.to(`video:${sessionId}`).emit('video:peer-left', {
+            userId: uid,
+            name: socket.user?.name || 'Participant',
+            role: socket.user?.role || ''
+          });
+        }
+      }
+      if (participants.size === 0) {
+        videoRooms.delete(sessionId);
+      }
+    }
   }
 
   // Authenticate every Socket.IO connection via JWT HTTP-only cookie.
@@ -179,7 +201,158 @@ function initChatSocket(io) {
       }
     });
 
+    /* ---------- WebRTC One-to-One Video Call Signaling ---------- */
+
+    socket.on('video:join', async (payload = {}, callback) => {
+      try {
+        const sessionId = String(payload.sessionId || '').trim();
+        const check = await verifySessionParticipant(sessionId, userId);
+        if (check.error) {
+          if (typeof callback === 'function') callback({ ok: false, error: check.error });
+          return;
+        }
+
+        const { session, role } = check;
+        if (session.status === 'completed') {
+          if (typeof callback === 'function') {
+            callback({ ok: false, error: 'This session has already been completed.' });
+          }
+          return;
+        }
+        if (role === 'student' && session.status !== 'in-progress') {
+          if (typeof callback === 'function') {
+            callback({ ok: false, error: 'Waiting for the mentor to start the session.' });
+          }
+          return;
+        }
+
+        let participants = videoRooms.get(sessionId);
+        if (!participants) {
+          participants = new Map();
+          videoRooms.set(sessionId, participants);
+        }
+
+        // Enforce strictly 2 distinct authorized participants per room.
+        if (!participants.has(userId) && participants.size >= 2) {
+          if (typeof callback === 'function') {
+            callback({ ok: false, error: 'This one-to-one call room is already full.' });
+          }
+          return;
+        }
+
+        // If the same user reconnected with a new socket, cleanly replace the old entry.
+        const previousSocketId = participants.get(userId);
+        if (previousSocketId && previousSocketId !== socket.id) {
+          const oldSock = io.sockets.sockets.get(previousSocketId);
+          if (oldSock) {
+            oldSock.leave(`video:${sessionId}`);
+            oldSock.emit('video:replaced', { sessionId });
+          }
+        }
+
+        participants.set(userId, socket.id);
+        socket.join(`video:${sessionId}`);
+
+        // Track student actual join time & default attendance without clobbering mentor edits.
+        if (role === 'student') {
+          const alreadyJoined = (session.studentJoinTimes || []).some(
+            (j) => j.studentId.toString() === userId
+          );
+          const alreadyMarked = (session.attendance || []).some(
+            (a) => a.studentId.toString() === userId
+          );
+          let modified = false;
+          if (!alreadyJoined) {
+            session.studentJoinTimes.push({ studentId: userId, joinedAt: new Date() });
+            modified = true;
+          }
+          if (!alreadyMarked) {
+            session.attendance.push({ studentId: userId, status: 'present' });
+            modified = true;
+          }
+          if (modified) {
+            await Session.findByIdAndUpdate(session._id, {
+              studentJoinTimes: session.studentJoinTimes,
+              attendance: session.attendance
+            });
+          }
+        }
+
+        const otherPeerIds = Array.from(participants.keys()).filter((id) => id !== userId);
+        const peerPresent = otherPeerIds.length > 0;
+
+        // Notify the other participant that we joined (or rejoined)
+        socket.to(`video:${sessionId}`).emit('video:peer-joined', {
+          userId,
+          name: socket.user.name,
+          role
+        });
+
+        if (typeof callback === 'function') {
+          callback({
+            ok: true,
+            sessionStatus: session.status,
+            actualStartTime: session.actualStartTime,
+            peerPresent,
+            role
+          });
+        }
+      } catch (error) {
+        console.error('video:join error:', error.message);
+        if (typeof callback === 'function') {
+          callback({ ok: false, error: 'Unable to join video call room.' });
+        }
+      }
+    });
+
+    async function relayVideoSignal(eventName, payload = {}) {
+      try {
+        const sessionId = String(payload.sessionId || '').trim();
+        const participants = videoRooms.get(sessionId);
+        if (!participants || participants.get(userId) !== socket.id) {
+          return;
+        }
+        const check = await verifySessionParticipant(sessionId, userId);
+        if (check.error || check.session.status === 'completed') return;
+
+        socket.to(`video:${sessionId}`).emit(eventName, {
+          sessionId,
+          fromUserId: userId,
+          fromRole: check.role,
+          ...(eventName === 'video:ice-candidate'
+            ? { candidate: payload.candidate }
+            : { sdp: payload.sdp })
+        });
+      } catch (err) {
+        console.error(`${eventName} relay error:`, err.message);
+      }
+    }
+
+    socket.on('video:offer', (payload) => relayVideoSignal('video:offer', payload));
+    socket.on('video:answer', (payload) => relayVideoSignal('video:answer', payload));
+    socket.on('video:ice-candidate', (payload) => relayVideoSignal('video:ice-candidate', payload));
+
+    socket.on('video:leave', (payload = {}) => {
+      const sessionId = String(payload.sessionId || '').trim();
+      const participants = videoRooms.get(sessionId);
+      if (participants && participants.get(userId) === socket.id) {
+        participants.delete(userId);
+        socket.leave(`video:${sessionId}`);
+        socket.to(`video:${sessionId}`).emit('video:peer-left', {
+          userId,
+          name: socket.user.name,
+          role: socket.user.role
+        });
+        if (participants.size === 0) {
+          videoRooms.delete(sessionId);
+        }
+      }
+    });
+
     socket.on('disconnect', () => {
+      // Leave video rooms WITHOUT ending the session or marking student missed (handles temporary drops).
+      removeSocketFromVideoRooms(socket);
+
       const sockets = onlineUsers.get(userId);
       if (sockets) {
         sockets.delete(socket.id);

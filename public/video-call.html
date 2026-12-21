@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Video Mentoring Session — CampusBridge</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/video-call.css" />
+</head>
+<body data-page="video-call" class="call-page">
+  <header class="call-header">
+    <div class="call-header-info">
+      <img src="assets/logo.svg" alt="CampusBridge logo" />
+      <div style="min-width:0;">
+        <h1 class="call-topic" id="call-topic">Loading mentoring session...</h1>
+        <div class="call-meta">
+          <span id="call-category">—</span>
+          <span>·</span>
+          <span id="call-participants">—</span>
+        </div>
+      </div>
+    </div>
+    <div class="call-header-right">
+      <span class="call-timer" id="call-timer">00:00</span>
+      <span class="call-status-pill" id="call-status-pill">Connecting...</span>
+    </div>
+  </header>
+
+  <div id="call-banner" class="call-banner hidden" role="alert"></div>
+
+  <main class="call-stage">
+    <div class="video-grid">
+      <div class="video-tile" id="remote-tile">
+        <video id="remote-video" autoplay playsinline></video>
+        <div class="waiting-overlay" id="waiting-overlay">
+          <div class="waiting-icon"><i data-lucide="user-round"></i></div>
+          <h3 id="waiting-title">Waiting for the other participant...</h3>
+          <p id="waiting-desc">Audio and video will connect automatically as soon as they join this session room.</p>
+        </div>
+        <span class="video-name-tag" id="remote-name-tag">Remote Participant</span>
+      </div>
+
+      <div class="video-tile local-tile">
+        <video id="local-video" class="mirrored" autoplay playsinline muted></video>
+        <span class="video-name-tag" id="local-name-tag">You</span>
+      </div>
+    </div>
+  </main>
+
+  <footer class="call-controls" aria-label="Call controls">
+    <button type="button" class="control-btn" id="btn-toggle-mic" title="Mute or unmute microphone">
+      <i data-lucide="mic"></i><span>Mute</span>
+    </button>
+    <button type="button" class="control-btn" id="btn-toggle-cam" title="Turn camera on or off">
+      <i data-lucide="video"></i><span>Camera Off</span>
+    </button>
+    <button type="button" class="control-btn" id="btn-toggle-screen" title="Share screen">
+      <i data-lucide="monitor-up"></i><span>Share Screen</span>
+    </button>
+    <button type="button" class="control-btn" id="btn-leave-call" title="Leave call temporarily">
+      <i data-lucide="log-out"></i><span>Leave</span>
+    </button>
+    <button type="button" class="control-btn danger hidden" id="btn-end-session" title="End session and record attendance">
+      <i data-lucide="phone-off"></i><span>End Session</span>
+    </button>
+  </footer>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/vendor/lucide/lucide.min.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/video-call.js"></script>
+</body>
+</html>

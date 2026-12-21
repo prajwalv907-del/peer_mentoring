@@ -17,6 +17,21 @@ const attendanceEntrySchema = new mongoose.Schema(
   { _id: false }
 );
 
+const studentJoinEntrySchema = new mongoose.Schema(
+  {
+    studentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true
+    },
+    joinedAt: {
+      type: Date,
+      required: true
+    }
+  },
+  { _id: false }
+);
+
 const sessionSchema = new mongoose.Schema(
   {
     mentorId: {
@@ -61,6 +76,23 @@ const sessionSchema = new mongoose.Schema(
       type: String,
       enum: SESSION_STATUSES,
       default: 'scheduled'
+    },
+    actualStartTime: {
+      type: Date,
+      default: null
+    },
+    actualEndTime: {
+      type: Date,
+      default: null
+    },
+    durationSeconds: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
+    studentJoinTimes: {
+      type: [studentJoinEntrySchema],
+      default: []
     },
     attendance: {
       type: [attendanceEntrySchema],
